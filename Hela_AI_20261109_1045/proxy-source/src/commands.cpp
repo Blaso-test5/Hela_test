@@ -1575,8 +1575,16 @@ void ApplyPipeline(ExecState& state, PipelineState* pipeline) {
         state.graphicsHullShaderHash = 0;
         state.graphicsDomainShaderHash = 0;
         state.computeShaderHash = 0;
+        state.activeComputePipeline = nullptr;
+        state.activeComputePipelineKeep.Reset();
+        state.activeGraphicsPipeline = nullptr;
+        state.activeGraphicsPipelineKeep.Reset();
         return;
     }
+    state.activeComputePipeline = pipeline->compute ? pipeline : nullptr;
+    state.activeComputePipelineKeep = pipeline->compute ? Ptr<IUnknown>(pipeline) : Ptr<IUnknown>();
+    state.activeGraphicsPipeline = pipeline->compute ? nullptr : pipeline;
+    state.activeGraphicsPipelineKeep = pipeline->compute ? Ptr<IUnknown>() : Ptr<IUnknown>(pipeline);
     state.skipDraws = !pipeline->compute && pipeline->missingShader;
     state.skipDispatches = pipeline->compute && pipeline->missingShader;
     state.hasGraphicsPipeline = !pipeline->compute;
@@ -1607,6 +1615,12 @@ void ApplyPipeline(ExecState& state, PipelineState* pipeline) {
     state.dss = pipeline->dss;
     state.sampleMask = pipeline->sampleMask;
     state.ApplyOM();
+}
+
+void TryResumeSkippedPipeline(ExecState& state, bool compute) {
+    PipelineState* pipeline = compute ? state.activeComputePipeline : state.activeGraphicsPipeline;
+    if (!pipeline || !(compute ? state.skipDispatches : state.skipDraws)) return;
+    if (TryHotReloadPipeline(pipeline)) ApplyPipeline(state, pipeline);
 }
 
 } // namespace
@@ -1779,6 +1793,10 @@ void STDMETHODCALLTYPE CommandList::ClearState(ID3D12PipelineState* initialState
         state.graphicsHullShaderHash = 0;
         state.graphicsDomainShaderHash = 0;
         state.computeShaderHash = 0;
+        state.activeComputePipeline = nullptr;
+        state.activeComputePipelineKeep.Reset();
+        state.activeGraphicsPipeline = nullptr;
+        state.activeGraphicsPipelineKeep.Reset();
         state.c->ClearState();
         if (keep) {
             auto* pipeline = dynamic_cast<PipelineState*>(keep.Get());
@@ -1792,6 +1810,7 @@ void STDMETHODCALLTYPE CommandList::DrawInstanced(UINT vertexCount, UINT instanc
     TraceApi("CommandList::DrawInstanced");
     auto snapshot = Snap(gfx);
     Add([=](ExecState& state) {
+        TryResumeSkippedPipeline(state, false);
         if (state.skipDraws) {
             LogSkippedDraw(state, "DrawInstanced", vertexCount, instanceCount);
             LogDataflowDraw(state, "DrawInstanced", "skipped");
@@ -1817,6 +1836,7 @@ void STDMETHODCALLTYPE CommandList::DrawIndexedInstanced(UINT indexCount, UINT i
     TraceApi("CommandList::DrawIndexedInstanced");
     auto snapshot = Snap(gfx);
     Add([=](ExecState& state) {
+        TryResumeSkippedPipeline(state, false);
         if (state.skipDraws) {
             LogSkippedDraw(state, "DrawIndexedInstanced", indexCount, instanceCount);
             LogDataflowDraw(state, "DrawIndexedInstanced", "skipped");
@@ -1845,6 +1865,7 @@ void STDMETHODCALLTYPE CommandList::Dispatch(UINT x, UINT y, UINT z) {
     TraceApi("CommandList::Dispatch");
     auto snapshot = Snap(comp);
     Add([=](ExecState& state) {
+        TryResumeSkippedPipeline(state, true);
         if (state.skipDispatches) {
             if (Cfg().diagnosticRenderTrace) {
                 auto& stats = TraceStats();
@@ -1904,6 +1925,7 @@ void STDMETHODCALLTYPE CommandList::ExecuteIndirect(ID3D12CommandSignature* sour
     const D3D12_INDIRECT_ARGUMENT_TYPE argumentType = signature->argumentType;
     const UINT byteStride = signature->byteStride;
     Add([=](ExecState& state) {
+        TryResumeSkippedPipeline(state, compute);
         if (compute ? state.skipDispatches : state.skipDraws) {
             if (!compute) {
                 LogSkippedDraw(state, "ExecuteIndirect", maxCommandCount, byteStride,
@@ -2859,6 +2881,7 @@ void STDMETHODCALLTYPE CommandQueue::ExecuteCommandLists(UINT count, ID3D12Comma
         TraceStats().execCmdLists.fetch_add(1, std::memory_order_relaxed);
     if (!lists || !count) return;
     std::lock_guard<std::recursive_mutex> lock(dev->ctxLock);
+    ResetHotReloadBudgetForSubmission();
     ExecState state{};
     state.dev = dev;
     state.c = dev->ctx.Get();

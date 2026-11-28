@@ -1,5 +1,10 @@
 # GTX 950M Hela test
 
+The GTX 1050 Ti hot-reload results and the controlled procedure to repeat on
+this GPU are in
+[`../GTX_1050TI/hot-reload-continuation-20261128.md`](../GTX_1050TI/hot-reload-continuation-20261128.md).
+No hot-reload run on the GTX 950M is claimed by that report.
+
 Initial run date: 2026-11-11; latest update: 2026-11-24
 
 Raw per-run logs, binaries, shader dumps, images, and minidumps remain in the

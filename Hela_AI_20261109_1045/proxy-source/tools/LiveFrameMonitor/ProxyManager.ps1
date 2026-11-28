@@ -9,7 +9,9 @@ param(
     [string]$RunDirectory = "",
     [UInt32]$Present = 400,
     [UInt32]$MonitorTimeoutSeconds = 180,
-    [switch]$EnableCrashDiagnostics
+    [switch]$EnableCrashDiagnostics,
+    [bool]$EnableReadback = $true,
+    [bool]$EnableFullBmpReadback = $true
 )
 
 Set-StrictMode -Version Latest
@@ -37,6 +39,9 @@ if (-not [string]::IsNullOrWhiteSpace($RunRoot)) {
 if ($Action -in @("Prepare", "Run") -and $Present -lt 100 -or
     $Action -in @("Prepare", "Run") -and $Present % 100 -ne 0) {
     throw "-Present must be a positive multiple of 100."
+}
+if ($Action -eq "Run" -and $EnableFullBmpReadback -and -not $EnableReadback) {
+    throw "-EnableFullBmpReadback requires -EnableReadback."
 }
 
 function Get-Sha256 {
@@ -136,30 +141,30 @@ function Assert-LaunchProfile {
         return $null
     }
 
-    $profile = $profileProperty.Value
-    if ([string]::IsNullOrWhiteSpace([string]$profile.name) -or
-        $null -eq $profile.environment -or
-        [string]$profile.sha256 -notmatch '^[0-9a-f]{64}$' -or
-        $null -eq $profile.arguments -or
-        $null -eq $profile.attestation) {
+    $launchProfile = $profileProperty.Value
+    if ([string]::IsNullOrWhiteSpace([string]$launchProfile.name) -or
+        $null -eq $launchProfile.environment -or
+        [string]$launchProfile.sha256 -notmatch '^[0-9a-f]{64}$' -or
+        $null -eq $launchProfile.arguments -or
+        $null -eq $launchProfile.attestation) {
         throw "Invalid launchProfile in run manifest."
     }
 
-    foreach ($property in $profile.environment.PSObject.Properties) {
+    foreach ($property in $launchProfile.environment.PSObject.Properties) {
         if ($property.Name -notmatch '^D3D12ON11_[A-Z0-9_]+$' -or
             $property.Value -isnot [string] -or
             [string]$property.Value -match '[\r\n]') {
             throw "Invalid launchProfile environment entry: $($property.Name)"
         }
     }
-    foreach ($argument in @($profile.arguments)) {
+    foreach ($argument in @($launchProfile.arguments)) {
         if ($argument -isnot [string] -or $argument -match '[\r\n]') {
             throw "Invalid launchProfile argument."
         }
     }
 
     foreach ($name in @("D3D12ON11_OVERRIDES", "D3D12ON11_DUMP")) {
-        $property = $profile.environment.PSObject.Properties[$name]
+        $property = $launchProfile.environment.PSObject.Properties[$name]
         $expectedToken = if ($name -eq "D3D12ON11_OVERRIDES") {
             "@RUN_OVERRIDES@"
         } else {
@@ -170,24 +175,24 @@ function Assert-LaunchProfile {
         }
     }
 
-    $actualHash = Get-LaunchEnvironmentSha256 -Environment $profile.environment
-    if ($actualHash -ne [string]$profile.sha256) {
-        throw "Launch environment fingerprint mismatch: expected $($profile.sha256), got $actualHash"
+    $actualHash = Get-LaunchEnvironmentSha256 -Environment $launchProfile.environment
+    if ($actualHash -ne [string]$launchProfile.sha256) {
+        throw "Launch environment fingerprint mismatch: expected $($launchProfile.sha256), got $actualHash"
     }
-    if ($null -ne $profile.attestation.maskedNvidiaAdapter -and
-        $profile.attestation.maskedNvidiaAdapter -isnot [bool]) {
+    if ($null -ne $launchProfile.attestation.maskedNvidiaAdapter -and
+        $launchProfile.attestation.maskedNvidiaAdapter -isnot [bool]) {
         throw "Invalid launch profile maskedNvidiaAdapter attestation."
     }
-    if ($null -ne $profile.attestation.tiledResourcesTier -and
-        [string]$profile.attestation.tiledResourcesTier -notmatch '^[0-3]$') {
+    if ($null -ne $launchProfile.attestation.tiledResourcesTier -and
+        [string]$launchProfile.attestation.tiledResourcesTier -notmatch '^[0-3]$') {
         throw "Invalid launch profile tiledResourcesTier attestation."
     }
-    if ($null -ne $profile.attestation.callerTrace -and
-        $profile.attestation.callerTrace -isnot [bool]) {
+    if ($null -ne $launchProfile.attestation.callerTrace -and
+        $launchProfile.attestation.callerTrace -isnot [bool]) {
         throw "Invalid launch profile callerTrace attestation."
     }
 
-    return $profile
+    return $launchProfile
 }
 
 function Read-RunManifest {
@@ -547,7 +552,9 @@ function Assert-MonitorReport {
     param(
         [Parameter(Mandatory = $true)][string]$ReportPath,
         [Parameter(Mandatory = $true)][UInt32]$TargetPresent,
-        [Parameter(Mandatory = $true)][string]$ExpectedVersion
+        [Parameter(Mandatory = $true)][string]$ExpectedVersion,
+        [Parameter(Mandatory = $true)][bool]$RequireReadbacks,
+        [Parameter(Mandatory = $true)][bool]$RequireFullBmpReadback
     )
     if (-not (Test-Path -LiteralPath $ReportPath -PathType Leaf)) {
         throw "Live monitor did not produce its report: $ReportPath"
@@ -557,13 +564,18 @@ function Assert-MonitorReport {
         $report.run_identity.attestation_status -ne "verified") {
         throw "Live monitor runtime attestation was not verified for $ExpectedVersion."
     }
+    if (-not $RequireReadbacks) {
+        return $report
+    }
     if ([UInt32]$report.capture_target.present -ne $TargetPresent -or
         -not $report.capture_target.complete) {
         throw "Live monitor did not complete source/backbuffer readbacks for Present #$TargetPresent."
     }
-    foreach ($kind in @("source", "backbuffer")) {
-        if ($null -eq $report.bmp_verification.PSObject.Properties[$kind]) {
-            throw "Live monitor did not verify the Present #$TargetPresent $kind BMP."
+    if ($RequireFullBmpReadback) {
+        foreach ($kind in @("source", "backbuffer")) {
+            if ($null -eq $report.bmp_verification.PSObject.Properties[$kind]) {
+                throw "Live monitor did not verify the Present #$TargetPresent $kind BMP."
+            }
         }
     }
     return $report
@@ -679,6 +691,11 @@ switch ($Action) {
         $installationStarted = $false
         $oldReadbacks = @{}
         $existingCrashDiagnostics = @{}
+        $presentTargetValidation = if ($EnableReadback) {
+            "source-and-backbuffer-readbacks"
+        } else {
+            "render-trace-postcheck-required"
+        }
 
         foreach ($file in Get-ChildItem -LiteralPath $GameDir -File -Filter "d3d12on11-crash-*" -ErrorAction SilentlyContinue) {
             $existingCrashDiagnostics[$file.FullName] = $true
@@ -692,6 +709,9 @@ switch ($Action) {
             package_path = $packageInfo.package_path
             package_gate = $packageInfo.package_gate
             target_present = $Present
+            backbuffer_readback_enabled = [bool]$EnableReadback
+            full_bmp_readback_enabled = [bool]$EnableFullBmpReadback
+            present_target_validation = $presentTargetValidation
             launch_profile = $launchProfileInfo
             crash_diagnostics_enabled = [bool]$EnableCrashDiagnostics
             process_status_file = "process-status.json"
@@ -727,15 +747,17 @@ switch ($Action) {
                 ProcessStatusPath = (Join-Path $runDirectoryPath "process-status.json")
                 RunManifestPath = $runManifestPath
                 MonitorMaxWaitSeconds = $MonitorTimeoutSeconds
-                SourceBmpPath = "D:\HelaReadback_Present${Present}_source.bmp"
-                BackbufferBmpPath = "D:\HelaReadback_Present${Present}_backbuffer.bmp"
                 LaunchGame = $true
-                EnableReadback = $true
-                EnableFullBmpReadback = $true
+                EnableReadback = $EnableReadback
+                EnableFullBmpReadback = $EnableFullBmpReadback
                 FullBmpPresent = $Present
-                StopAfterPresent = $Present
                 StopGameAfterMonitor = $true
                 EnableCrashDiagnostics = $EnableCrashDiagnostics
+            }
+            if ($EnableReadback) {
+                $launcherArgs.SourceBmpPath = "D:\HelaReadback_Present${Present}_source.bmp"
+                $launcherArgs.BackbufferBmpPath = "D:\HelaReadback_Present${Present}_backbuffer.bmp"
+                $launcherArgs.StopAfterPresent = $Present
             }
             if ($null -ne $launchProfile) {
                 $launcherArgs.LaunchEnvironmentProfileName = [string]$launchProfile.name
@@ -747,7 +769,9 @@ switch ($Action) {
             & $LiveMonitorLauncher @launcherArgs
 
             $report = Assert-MonitorReport -ReportPath $reportPath `
-                -TargetPresent $Present -ExpectedVersion ([string]$manifest.testVersion)
+                -TargetPresent $Present -ExpectedVersion ([string]$manifest.testVersion) `
+                -RequireReadbacks $EnableReadback `
+                -RequireFullBmpReadback $EnableFullBmpReadback
             if ($report.run_identity.attestation_status -ne "verified") {
                 throw "Runtime module fingerprints did not verify."
             }

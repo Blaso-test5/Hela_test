@@ -62,6 +62,9 @@ struct Config {
     bool traceCallers = false;
     bool diagnosticRenderTrace = false;
     bool crashDiagnostics = false;
+    bool experimentFailOnMissingShader = false;
+    bool hotReloadEnabled = false;
+    DWORD hotReloadIntervalMs = 750;
     UINT shaderModel = 0x51;    // D3D_SHADER_MODEL riportato al gioco
     bool dumpShaders = true;
 };

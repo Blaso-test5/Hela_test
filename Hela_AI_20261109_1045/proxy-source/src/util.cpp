@@ -1,6 +1,7 @@
 #include "types.h"
 #include "shader_use_ledger.h"
 #include <bcrypt.h>
+#include <cstdlib>
 #include <sys/stat.h>
 #include <direct.h>
 #include <limits>
@@ -29,6 +30,19 @@ static std::string IniStr(const std::string& ini, const char* key, const char* d
     return buf;
 }
 
+static DWORD ParseHotReloadInterval(const std::string& value, bool& valid) {
+    valid = false;
+    if (value.empty()) return 750;
+    for (unsigned char ch : value) {
+        if (ch < '0' || ch > '9') return 750;
+    }
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(value.c_str(), &end, 10);
+    if (!end || *end || parsed < 50 || parsed > 60000) return 750;
+    valid = true;
+    return static_cast<DWORD>(parsed);
+}
+
 void LoadConfig(HMODULE self) {
     char path[MAX_PATH] = {};
     GetModuleFileNameA(self, path, MAX_PATH);
@@ -54,6 +68,16 @@ void LoadConfig(HMODULE self) {
         IniStr(ini, "diagnostic_render_trace", "0")) == "1";
     g_cfg.crashDiagnostics = EnvOr("D3D12ON11_CRASH_DIAGNOSTICS",
         IniStr(ini, "crash_diagnostics", "0")) == "1";
+    g_cfg.experimentFailOnMissingShader = EnvOr("D3D12ON11_EXPERIMENT_FAIL_ON_MISSING_SHADER",
+        IniStr(ini, "experiment_fail_on_missing_shader", "0")) == "1";
+    g_cfg.hotReloadEnabled = EnvOr("D3D12ON11_HOTRELOAD_ENABLED",
+        IniStr(ini, "hot_reload_enabled", "0")) == "1";
+    const std::string hotReloadInterval = EnvOr(
+        "D3D12ON11_HOTRELOAD_INTERVAL_MS", IniStr(ini, "hot_reload_interval_ms", "750"));
+    bool hotReloadIntervalValid = false;
+    g_cfg.hotReloadIntervalMs = ParseHotReloadInterval(hotReloadInterval, hotReloadIntervalValid);
+    if (!hotReloadIntervalValid)
+        Log("Config hot-reload interval invalid; using default 750ms");
     g_cfg.dumpShaders = EnvOr("D3D12ON11_DUMP_SHADERS", IniStr(ini, "dump_shaders", "1")) != "0";
     g_cfg.overridesDir = rel(EnvOr("D3D12ON11_OVERRIDES", IniStr(ini, "overrides", "d3d12on11\\overrides")));
     g_cfg.dumpDir = rel(EnvOr("D3D12ON11_DUMP", IniStr(ini, "dump", "d3d12on11\\dump")));
@@ -86,6 +110,9 @@ void LoadConfig(HMODULE self) {
     Log("Config caller-trace=%u", g_cfg.traceCallers);
     Log("Config diagnostic-render-trace=%u", g_cfg.diagnosticRenderTrace);
     Log("Config crash-diagnostics=%u", g_cfg.crashDiagnostics);
+    Log("Config experiment-fail-on-missing-shader=%u", g_cfg.experimentFailOnMissingShader);
+    Log("Config shader-hot-reload=%u interval-ms=%lu",
+        g_cfg.hotReloadEnabled, static_cast<unsigned long>(g_cfg.hotReloadIntervalMs));
     Log("Config shader-dump=%u dump-dir=%s overrides-dir=%s binding-map=%s entries=%zu",
         g_cfg.dumpShaders, g_cfg.dumpDir.c_str(), g_cfg.overridesDir.c_str(),
         g_cfg.bindingMapPath.empty() ? "(none)" : g_cfg.bindingMapPath.c_str(), g_cfg.bindingMap.size());
