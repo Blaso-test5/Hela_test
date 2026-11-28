@@ -1,5 +1,9 @@
 # GTX 1050 Ti evidence
 
+The hot-reload source, build fingerprints, November 28 results, and next-step
+procedure are collected in
+[`hot-reload-continuation-20261128.md`](./hot-reload-continuation-20261128.md).
+
 The 2026-11-10 proxy investigation, measured results, diagnostic extracts,
 lossless readback previews, and selected raw logs are in
 [`runs/20261110`](runs/20261110/README.md).
