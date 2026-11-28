@@ -76,6 +76,13 @@ un recupero manuale. Il restore conserva anche lo stato iniziale in cui le DLL
 proxy o la directory override non esistevano; `Restore` valida il restore point
 prima di applicarlo e resta compatibile con i manifest di ripristino precedenti.
 
+Per isolare l'effetto delle catture diagnostiche, `Run` accetta
+`-EnableReadback:$false -EnableFullBmpReadback:$false`. Senza readback il monitor
+non puo' fermarsi o verificare il Present target tramite le readback: la run
+termina alla chiusura del gioco o al timeout, e `manager-run.json` indica
+`present_target_validation=render-trace-postcheck-required`. Verificare il
+conteggio del target nel log `[RENDER_TRACE]`, non nel campo `capture_target`.
+
 ```powershell
 $manager = "tools/LiveFrameMonitor/ProxyManager.ps1"
 $version = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\D3D12On11Patch\versions\950m-v015-no-shader-override-srv-diagnostics-20261111"
@@ -160,3 +167,49 @@ I test PowerShell autosufficienti (senza Pester) si eseguono con:
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File tools/LiveFrameMonitor/Tests/Get-HelaProxySnapshot.Tests.ps1
 ```
+
+### 6. Hot-reload sperimentale degli shader
+`tools/ShaderHotReload/watch.mjs` osserva i dump `.dxil` della run e usa
+`buildHelaOverrideStage` di Shader-Lab per tradurre gli hash nuovi. Copia nella
+cartella override **solo** gli entry inclusi nel report di Shader-Lab, dopo aver
+verificato l'hash del dump, lo SHA-256 del `.cso` e la validazione della coppia
+VS/PS. La promozione è atomica; un override esistente con contenuto diverso non
+viene sovrascritto. I rifiuti e gli staging report restano disponibili per
+diagnosi.
+
+Il watcher va avviato in una PowerShell separata appena ProxyManager crea la
+cartella della run. I percorsi di
+dump e override devono essere quelli run-local creati da `ProxyManager.ps1`;
+`HELA_PROXY_LOG` indica il log live nella cartella del gioco. Compilare prima
+Shader-Lab (`npm run build`) e puntare `HELA_SHADERLAB_MODULE` al file compilato
+`dist\hela-pipeline.js`. Se il run ID non è ancora noto, avviare prima
+`ProxyManager.ps1 -Action Run`, poi impostare i percorsi appena appare la
+cartella `launch-profile`; la scansione iniziale recupera anche i dump già scritti:
+
+```powershell
+$run = "evidence\GTX_1050TI\runs\<data>\<run-id>\launch-profile"
+$env:HELA_DUMP_DIR = Join-Path $run "dump"
+$env:HELA_OVERRIDES_DIR = Join-Path $run "overrides"
+$env:HELA_STAGING_ROOT = Join-Path (Split-Path -Parent $run) "shader-hot-reload-staging"
+$env:HELA_SHADERLAB_MODULE = "D:\Plugin_ChatGpt\GHIDRA MCP\Plugin Nuovi\sm6-to-sm5-mcp\dist\hela-pipeline.js"
+$env:HELA_PROXY_LOG = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\d3d12on11.log"
+# Se il profilo usa una binding map, puntare allo stesso file:
+# $env:HELA_BINDING_MAP = "D:\path\to\binding-map.json"
+node tools/ShaderHotReload/watch.mjs
+```
+
+Il `launchProfile` del manifest usato da ProxyManager deve includere
+`D3D12ON11_DUMP_SHADERS=1`, `D3D12ON11_HOTRELOAD_ENABLED=1` e, facoltativamente,
+`D3D12ON11_HOTRELOAD_INTERVAL_MS=750`, oltre ai token run-local già richiesti
+per `D3D12ON11_DUMP` e `D3D12ON11_OVERRIDES`. Aggiornare e ricalcolare lo SHA-256
+del profilo dopo averne modificato l'ambiente; ProxyManager rifiuta profili con
+fingerprint non corrispondente. L'hot-reload è disattivato per default nel
+proxy. I controlli degli override sono limitati a quattro PSO per submission
+`ExecuteCommandLists`; il budget viene azzerato all'inizio di ogni submission,
+non a ogni Present. Questo percorso è sperimentale: validazione del `.cso` e
+ripresa del comando non dimostrano correttezza visiva né stabilità del gioco.
+Gli override generati dopo l'avvio non vengono aggiunti al manifest pre-run;
+conservare i report in staging come evidenza e non trattare la run come pacchetto
+riproducibile.
+Il test del watcher usa un modulo Shader-Lab fittizio e non avvia il gioco:
+`node --test tools/ShaderHotReload/watch.test.mjs`.
