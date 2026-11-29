@@ -177,30 +177,98 @@ VS/PS. La promozione è atomica; un override esistente con contenuto diverso non
 viene sovrascritto. I rifiuti e gli staging report restano disponibili per
 diagnosi.
 
-Il watcher va avviato in una PowerShell separata appena ProxyManager crea la
-cartella della run. I percorsi di
-dump e override devono essere quelli run-local creati da `ProxyManager.ps1`;
-`HELA_PROXY_LOG` indica il log live nella cartella del gioco. Compilare prima
-Shader-Lab (`npm run build`) e puntare `HELA_SHADERLAB_MODULE` al file compilato
-`dist\hela-pipeline.js`. Se il run ID non è ancora noto, avviare prima
-`ProxyManager.ps1 -Action Run`, poi impostare i percorsi appena appare la
-cartella `launch-profile`; la scansione iniziale recupera anche i dump già scritti:
+Shader-Lab va compilato prima di avviare il satellite. `tsc` scrive
+`dist\hela-pipeline.js` nella root di `sm6-to-sm5-mcp`; verificare che esista:
 
 ```powershell
-$run = "evidence\GTX_1050TI\runs\<data>\<run-id>\launch-profile"
-$env:HELA_DUMP_DIR = Join-Path $run "dump"
-$env:HELA_OVERRIDES_DIR = Join-Path $run "overrides"
-$env:HELA_STAGING_ROOT = Join-Path (Split-Path -Parent $run) "shader-hot-reload-staging"
-$env:HELA_SHADERLAB_MODULE = "D:\Plugin_ChatGpt\GHIDRA MCP\Plugin Nuovi\sm6-to-sm5-mcp\dist\hela-pipeline.js"
-$env:HELA_PROXY_LOG = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\d3d12on11.log"
-$env:HELA_FORGE_CONCURRENCY = "2"
-$env:HELA_FORGE_RETRY_LIMIT = "2"
-# Opzionale; il default è shaderforge.log dentro HELA_STAGING_ROOT:
-# $env:HELA_FORGE_LOG = Join-Path $env:HELA_STAGING_ROOT "shaderforge.log"
-# Se il profilo usa una binding map, puntare allo stesso file:
-# $env:HELA_BINDING_MAP = "D:\path\to\binding-map.json"
-node tools/ShaderHotReload/watch.mjs
+$ShaderLabRoot = "D:\Ghidra MCP\Plugin\sm6-to-sm5-mcp"
+Push-Location $ShaderLabRoot
+try {
+  npm run build
+  if ($LASTEXITCODE -ne 0) { throw "Shader-Lab build failed" }
+  if (-not (Test-Path -LiteralPath (Join-Path $ShaderLabRoot "dist\hela-pipeline.js") -PathType Leaf)) {
+    throw "Build output dist\hela-pipeline.js not found"
+  }
+} finally {
+  Pop-Location
+}
 ```
+
+Per avviare satellite e ProxyManager senza indovinare il run ID, usare due
+terminali. Avviare prima il terminale 1: attende la nuova cartella
+`launch-profile\dump` creata da ProxyManager e avvia il watcher appena i path
+run-local esistono. Scegliere in `$Gpu` la GPU della run:
+
+```powershell
+# Terminale 1: avviare prima questo blocco e lasciarlo in attesa
+$RepoRoot = "D:\Ghidra MCP\Hela-Export"
+$Gpu = "GTX_950M" # usare GTX_1050TI sul PC con quella GPU
+$RunRoot = Join-Path $RepoRoot "Hela_AI_20261109_1045\evidence\$Gpu\runs"
+$SinceUtc = [DateTime]::UtcNow
+$GameDir = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64"
+$ShaderLabModule = "D:\Ghidra MCP\Plugin\sm6-to-sm5-mcp\dist\hela-pipeline.js"
+if (-not (Test-Path -LiteralPath $ShaderLabModule -PathType Leaf)) {
+  throw "Shader-Lab module not found: $ShaderLabModule"
+}
+
+$Dump = $null
+while ($null -eq $Dump) {
+  $Dump = Get-ChildItem -LiteralPath $RunRoot -Directory -Recurse -Filter "dump" `
+    -ErrorAction SilentlyContinue |
+    Where-Object { $_.Parent.Name -eq "launch-profile" -and $_.CreationTimeUtc -ge $SinceUtc } |
+    Sort-Object CreationTimeUtc -Descending |
+    Select-Object -First 1
+  if ($null -eq $Dump) { Start-Sleep -Milliseconds 250 }
+}
+
+$LaunchProfile = $Dump.Parent.FullName
+$RunDirectory = Split-Path -Parent $LaunchProfile
+$env:HELA_DUMP_DIR = $Dump.FullName
+$env:HELA_OVERRIDES_DIR = Join-Path $LaunchProfile "overrides"
+$env:HELA_STAGING_ROOT = Join-Path $RunDirectory "shader-hot-reload-staging"
+$env:HELA_SHADERLAB_MODULE = $ShaderLabModule
+$env:HELA_PROXY_LOG = Join-Path $GameDir "d3d12on11.log"
+$Forge = Join-Path $RepoRoot "Hela_AI_20261109_1045\proxy-source\tools\ShaderHotReload"
+npm --prefix $Forge start
+```
+
+Nel terminale 2 avviare ProxyManager con il package e il manifest della run:
+
+```powershell
+$RepoRoot = "D:\Ghidra MCP\Hela-Export"
+$Gpu = "GTX_950M" # deve coincidere con il terminale 1
+$Manager = Join-Path $RepoRoot "Hela_AI_20261109_1045\proxy-source\tools\LiveFrameMonitor\ProxyManager.ps1"
+$RunRoot = Join-Path $RepoRoot "Hela_AI_20261109_1045\evidence\$Gpu\runs"
+& $Manager -Action Run -VersionPath "<package path>" -ManifestPath "<run-manifest.json>" `
+  -RunRoot $RunRoot -Present 400
+```
+
+Il `launchProfile.environment` del manifest deve contenere i flag di proxy
+`D3D12ON11_DUMP_SHADERS=1`, `D3D12ON11_HOTRELOAD_ENABLED=1` e, facoltativamente,
+`D3D12ON11_HOTRELOAD_INTERVAL_MS=750`, oltre a `D3D12ON11_DUMP=@RUN_DUMP@` e
+`D3D12ON11_OVERRIDES=@RUN_OVERRIDES@`. Il proxy legge questi nomi senza suffisso
+`_DIR`; il satellite usa invece `HELA_DUMP_DIR` e `HELA_OVERRIDES_DIR`. Dopo
+aver modificato l'ambiente del profilo, ricalcolare il suo SHA-256: ProxyManager
+rifiuta profili con fingerprint non corrispondente. Non basta impostare i flag
+nel terminale, perché il launcher usa l'ambiente esplicito del manifest.
+
+Il watcher salva per default `shaderforge.log` nello staging run-local; il
+percorso può essere sostituito con `HELA_FORGE_LOG`. Dopo la fine della run,
+fermare il watcher con `Ctrl+C`; la scansione iniziale recupera i dump già scritti.
+
+In `BuildHelaStageOptions`, solo `dumpDir` e `stagingDir` sono obbligatorie;
+`logPath`, `baselineManifestPath`, `baselineOverridesDir`, `runtimeDir`,
+`bindingMapPath`, `testVersion`, `autoDisassemble`,
+`requirePairValidationForPs`, `enableDumpInCandidateManifest`,
+`addNewCandidatesToRequiredOverrides`, `onlyHashes` e `dxcPath` sono opzionali.
+Se si passa un `baselineManifestPath` con override, la funzione richiede però
+anche `baselineOverridesDir` a runtime. Il watcher passa i campi necessari e
+non usa un baseline manifest.
+
+Per un avvio manuale con una run già creata, impostare `HELA_DUMP_DIR` e
+`HELA_OVERRIDES_DIR` ai corrispondenti path sotto `launch-profile`, impostare
+`HELA_STAGING_ROOT`, `HELA_SHADERLAB_MODULE` e `HELA_PROXY_LOG` come sopra, poi
+eseguire `npm --prefix tools/ShaderHotReload start` dalla root di `proxy-source`.
 
 Il satellite salva un log persistente in `HELA_FORGE_LOG` (per default sotto
 `HELA_STAGING_ROOT`), limita le traduzioni simultanee con
