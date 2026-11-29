@@ -193,10 +193,24 @@ $env:HELA_OVERRIDES_DIR = Join-Path $run "overrides"
 $env:HELA_STAGING_ROOT = Join-Path (Split-Path -Parent $run) "shader-hot-reload-staging"
 $env:HELA_SHADERLAB_MODULE = "D:\Plugin_ChatGpt\GHIDRA MCP\Plugin Nuovi\sm6-to-sm5-mcp\dist\hela-pipeline.js"
 $env:HELA_PROXY_LOG = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\d3d12on11.log"
+$env:HELA_FORGE_CONCURRENCY = "2"
+$env:HELA_FORGE_RETRY_LIMIT = "2"
+# Opzionale; il default è shaderforge.log dentro HELA_STAGING_ROOT:
+# $env:HELA_FORGE_LOG = Join-Path $env:HELA_STAGING_ROOT "shaderforge.log"
 # Se il profilo usa una binding map, puntare allo stesso file:
 # $env:HELA_BINDING_MAP = "D:\path\to\binding-map.json"
 node tools/ShaderHotReload/watch.mjs
 ```
+
+Il satellite salva un log persistente in `HELA_FORGE_LOG` (per default sotto
+`HELA_STAGING_ROOT`), limita le traduzioni simultanee con
+`HELA_FORGE_CONCURRENCY` (default `2`) e riprova gli errori fino a
+`HELA_FORGE_RETRY_LIMIT` volte (default `2`, intervallo iniziale 3 secondi,
+configurabile con `HELA_FORGE_RETRY_DELAY_MS`). Scrive un riepilogo `STATS`
+ogni 15 secondi.
+La cartella include un `package.json` senza dipendenze esterne:
+`npm --prefix tools/ShaderHotReload test` esegue il test isolato e
+`npm --prefix tools/ShaderHotReload start` avvia il watcher.
 
 Il `launchProfile` del manifest usato da ProxyManager deve includere
 `D3D12ON11_DUMP_SHADERS=1`, `D3D12ON11_HOTRELOAD_ENABLED=1` e, facoltativamente,

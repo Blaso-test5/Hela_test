@@ -60,6 +60,47 @@ headers, tests, and tools. It intentionally excludes machine-specific
 `build*` outputs and backups. Build provenance and tested DLL hashes are in
 `Hela_AI_20261109_1045\evidence\build-provenance.txt`.
 
+### Update and test the hot-reload satellite
+
+After updating an existing checkout, fetch the latest tracked files first:
+
+```powershell
+git pull --ff-only origin main
+```
+
+The satellite and its tests are a set; when refreshing a separate local
+`d3d12on11` source copy, copy the complete `proxy-source` tree as shown above,
+or update all three files from the same `main` revision together:
+
+- `tools\ShaderHotReload\watch.mjs`
+- `tools\ShaderHotReload\watch.test.mjs`
+- `tools\ShaderHotReload\package.json`
+
+To refresh only this tool in a separate working copy:
+
+```powershell
+$Repo = (Get-Location).Path
+$Source = Join-Path $Repo 'Hela_AI_20261109_1045\proxy-source\tools\ShaderHotReload'
+$Target = 'C:\Path\To\d3d12on11\tools\ShaderHotReload'
+New-Item -ItemType Directory -Force $Target | Out-Null
+foreach ($File in @('watch.mjs', 'watch.test.mjs', 'package.json')) {
+  Copy-Item -LiteralPath (Join-Path $Source $File) -Destination $Target -Force
+}
+npm --prefix $Target test
+```
+
+Run the watcher tests from the repository checkout (no `npm install` is needed;
+the satellite uses Node.js built-ins):
+
+```powershell
+npm --prefix .\Hela_AI_20261109_1045\proxy-source\tools\ShaderHotReload test
+```
+
+For a separate refreshed copy, run the same command with the target
+`tools\ShaderHotReload` directory. The watcher environment and safe run-local
+paths are documented in
+`Hela_AI_20261109_1045\proxy-source\tools\LiveFrameMonitor\README.md`.
+
 ### Shader-use telemetry
 
 With diagnostic render tracing enabled, the proxy reports bounded graphics
