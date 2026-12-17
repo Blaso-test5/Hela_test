@@ -144,22 +144,24 @@ public:
         for (const auto& group : groups_)
             snapshot.entries.push_back({group.first, group.second});
 
-        std::sort(snapshot.entries.begin(), snapshot.entries.end(),
-            [](const auto& left, const auto& right) {
-                const bool leftPriority =
-                    left.key.skipped || left.key.missingStageMask != 0 ||
-                    (!left.key.compute && !left.key.hasGraphicsPipeline);
-                const bool rightPriority =
-                    right.key.skipped || right.key.missingStageMask != 0 ||
-                    (!right.key.compute && !right.key.hasGraphicsPipeline);
-                if (leftPriority != rightPriority)
-                    return leftPriority;
-                if (left.count.executions != right.count.executions)
-                    return left.count.executions > right.count.executions;
-                return left.key < right.key;
-            });
+        auto isAnomaly = [](const ShaderUseSnapshot::Entry& e) {
+            return e.key.skipped || e.key.missingStageMask != 0;
+        };
 
         if (snapshot.entries.size() > maxEntries) {
+            // Selezione di chi sopravvive al troncamento: le anomalie
+            // (skip/missing-stage) hanno priorità anche se meno frequenti.
+            std::sort(snapshot.entries.begin(), snapshot.entries.end(),
+                [&](const auto& left, const auto& right) {
+                    const bool leftPriority = isAnomaly(left);
+                    const bool rightPriority = isAnomaly(right);
+                    if (leftPriority != rightPriority)
+                        return leftPriority;
+                    if (left.count.executions != right.count.executions)
+                        return left.count.executions > right.count.executions;
+                    return left.key < right.key;
+                });
+
             snapshot.omittedGroups = snapshot.entries.size() - maxEntries;
             for (size_t i = maxEntries; i < snapshot.entries.size(); ++i) {
                 const auto& entry = snapshot.entries[i];
@@ -170,6 +172,15 @@ public:
             }
             snapshot.entries.resize(maxEntries);
         }
+
+        // Ordine finale di visualizzazione: per conteggio di esecuzioni
+        // decrescente, indipendentemente dal flag di anomalia.
+        std::sort(snapshot.entries.begin(), snapshot.entries.end(),
+            [](const auto& left, const auto& right) {
+                if (left.count.executions != right.count.executions)
+                    return left.count.executions > right.count.executions;
+                return left.key < right.key;
+            });
 
         groups_.clear();
         totalDraws_ = 0;

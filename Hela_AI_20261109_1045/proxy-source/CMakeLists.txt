@@ -53,6 +53,13 @@ target_compile_features(nvapi_trace PRIVATE cxx_std_17)
 target_compile_definitions(nvapi_trace PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_target_properties(nvapi_trace PROPERTIES OUTPUT_NAME nvapi64)
 
+add_executable(hela_shader_probe EXCLUDE_FROM_ALL
+  tools/ShaderProbe/ShaderProbe.cpp
+)
+target_compile_features(hela_shader_probe PRIVATE cxx_std_17)
+target_compile_definitions(hela_shader_probe PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(hela_shader_probe PRIVATE d3d11 dxgi)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(d3d12on11_smoke tests/smoke.cpp)
@@ -112,4 +119,19 @@ if(BUILD_TESTING)
   target_include_directories(d3d12on11_shader_use_ledger_smoke PRIVATE src)
   add_test(NAME d3d12on11_shader_use_ledger_smoke
     COMMAND d3d12on11_shader_use_ledger_smoke)
+
+  add_executable(d3d12on11_hot_reload_budget_smoke tests/hot_reload_budget_smoke.cpp)
+  target_compile_features(d3d12on11_hot_reload_budget_smoke PRIVATE cxx_std_17)
+  target_include_directories(d3d12on11_hot_reload_budget_smoke PRIVATE src)
+  add_test(NAME d3d12on11_hot_reload_budget_smoke
+    COMMAND d3d12on11_hot_reload_budget_smoke)
+
+  add_executable(d3d12on11_diag_shader_pair_config_smoke
+    tests/diag_shader_pair_config_smoke.cpp)
+  target_compile_features(d3d12on11_diag_shader_pair_config_smoke PRIVATE cxx_std_17)
+  target_compile_definitions(d3d12on11_diag_shader_pair_config_smoke
+    PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_include_directories(d3d12on11_diag_shader_pair_config_smoke PRIVATE src)
+  add_test(NAME d3d12on11_diag_shader_pair_config_smoke
+    COMMAND d3d12on11_diag_shader_pair_config_smoke)
 endif()

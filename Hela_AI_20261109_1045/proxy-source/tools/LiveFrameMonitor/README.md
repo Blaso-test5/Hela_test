@@ -1,9 +1,26 @@
 # Live Frame Monitor (`live_frame_monitor`)
 
+## Regola repository / run
+
+Questa directory contiene l'unico manager/launcher mantenuto. Le patch vanno
+applicate ai file esistenti, non duplicando una copia datata del proxy o del
+manager per ogni run.
+
+Ogni test usa un identificatore di versione progressivo nel ledger 950M e
+un'unica attestazione dei runtime. Non creare package, manifest o build nuovi
+soltanto perché cambia l'ora della run: creare una nuova run-local directory
+solo come output di esecuzione, mantenere il codice sorgente nel proxy unico e
+registrare l'esito nel ledger.
+
+Prima dell'avvio verificare gli SHA-256 installati di `d3d12.dll` e `dxgi.dll`
+rispetto al manifest e alla directory del package. Non avviare se i valori
+divergono.
+
 Analizzatore diagnostico real-time (Python 3 standard library, zero dipendenze esterne) progettato per affiancare l'esecuzione diretta di **Hela** (`Hela-Win64-Shipping.exe`) e seguire in tempo reale `d3d12on11.log` e i dump BMP generati dal proxy D3D12-to-D3D11.
 
 ## Caratteristiche e Comportamento Esatto
 - **Tailing resiliente**: attende la creazione di `d3d12on11.log` se non esiste ancora, legge solo righe complete terminate da `\n` (sfruttando `fflush(g_logFile)` del proxy C++), e rileva automaticamente **troncamento o rotazione** del file (`size < offset`), azzerando i contatori transitori e incrementando il contatore `generation`.
+- **Polling live limitato**: ogni `poll()` live elabora al massimo 4 MiB, poi torna al ciclo che controlla Present e timeout; questo evita che un singolo backlog monopolizzi il monitor. `--once` continua invece a leggere il log esistente fino in fondo.
 - **Correlazione Readback multi-header e interfogliata (`(kind, present)`)**:
   - Unisce automaticamente gli header multipli dello stesso `(kind, present)` (es. `[READBACK_SRC] Present #100 CopyResource source=...` seguito da righe di altri thread/shader e poi `[READBACK_SRC] Present #100 size=1280x720...`).
   - Riconosce sia le 5 righe campione native (`Top-left`, `Top-right`, `Center`, `Bottom-left`, `Bottom-right`) sia l'eventuale riga esplicita `Non-black pixels: X/Y (Z%)`, senza perdere il contesto quando righe di altri thread si interfogliano.
@@ -20,10 +37,13 @@ Analizzatore diagnostico real-time (Python 3 standard library, zero dipendenze e
 
 ## Istruzioni di Avvio e Arresto
 
+Per l'installazione completa, l'eseguibile predefinito e' `D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64\Hela-Win64-Shipping.exe`. Sia `ProxyManager.ps1` sia `Start-HelaLiveMonitor.ps1` usano questo percorso come default; passare `-GameExePath` esplicitamente quando si opera su un'installazione diversa.
+
 ### 1. Modalità Test / Post-Run su log esistente o fixture (senza avviare Hela)
 ```powershell
+$existingLog = Read-Host "Path to an existing log or fixture"
 python tools/LiveFrameMonitor/live_frame_monitor.py `
-  "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\D3D12On11Patch\backups\950m-source-pixel-readback-20261110-125639\source-pixel-readback.log" `
+  $existingLog `
   --once `
   --json tools/LiveFrameMonitor/out/live_present100.json
 ```
@@ -32,6 +52,7 @@ python tools/LiveFrameMonitor/live_frame_monitor.py `
 Per avviare il monitor prima di Hela e lanciare direttamente l'eseguibile (`-graphicsadapter=0 -windowed -ResX=1280 -ResY=720`, senza Steam, senza toccare DLL/INI, con quoting Win32 sicuro per percorsi con spazi e ripristino automatico delle variabili d'ambiente process-scoped anche su `Ctrl-C`). Ogni run deve avere un manifest `hela-run-manifest/v1` con `runtimeAttestation: module-and-shader-sha256`, SHA-256 attesi per entrambe le DLL e l'intero set di override; il launcher rifiuta l'avvio se i file installati non corrispondono e controlla che il log attesti le DLL e gli shader richiesti. Anche il report live riceve lo stesso manifest e attesta i fingerprint dei moduli osservati. I manifest storici senza attestazione runtime servono solo a documentare gli hash dei file, non sono validi per avviare una run:
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/LiveFrameMonitor/Start-HelaLiveMonitor.ps1 `
+  -GameExePath "D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64\Hela-Win64-Shipping.exe" `
   -LaunchGame `
   -RunManifestPath evidence/GTX_950M/runs/<run>/run-manifest.json `
   -EnableReadback `
@@ -70,11 +91,22 @@ still verifies the runtime DLL fingerprints.
 DLL, set di override e manifest coincidano; `Run` richiede conferma, crea una
 cartella run univoca, salva un restore point byte-per-byte, archivia gli output
 globali precedenti, avvia launcher e monitor sul Present richiesto con timeout
-massimo (180 secondi di default) e ripristina in `finally` lo stato installato
+massimo (180 secondi di default, configurabile con `-MonitorTimeoutSeconds`).
+Il timeout decorre dall'avvio del monitor e va impostato oltre il tempo previsto
+per raggiungere il Present target. Il manager ripristina in `finally` lo stato installato
 precedente, che puo' gia' contenere DLL proxy iniettate. Il restore point resta nella run se serve
 un recupero manuale. Il restore conserva anche lo stato iniziale in cui le DLL
 proxy o la directory override non esistevano; `Restore` valida il restore point
 prima di applicarlo e resta compatibile con i manifest di ripristino precedenti.
+
+Per la bisezione shader, `Stage-HelaBisectPackage.ps1` crea il package fisico
+partendo dal manifest dello step: copia soltanto i `.cso` elencati e le due DLL
+runtime dalla directory sorgente indicata, quindi esegue
+`Assert-HelaPackageGate.ps1` sul risultato. Rifiuta di sovrascrivere un output
+esistente e rimuove il package appena creato se il gate fallisce. Non installa
+file nel gioco; `ProxyManager.ps1 -Action Prepare` resta il preflight
+obbligatorio prima di `Run`. Il controller `bisect-shaders.py` genera il comando
+con manifest, sorgenti e cartella output specifici per ogni step e tentativo.
 
 Per isolare l'effetto delle catture diagnostiche, `Run` accetta
 `-EnableReadback:$false -EnableFullBmpReadback:$false`. Senza readback il monitor
@@ -85,7 +117,7 @@ conteggio del target nel log `[RENDER_TRACE]`, non nel campo `capture_target`.
 
 ```powershell
 $manager = "tools/LiveFrameMonitor/ProxyManager.ps1"
-$version = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\D3D12On11Patch\versions\950m-v015-no-shader-override-srv-diagnostics-20261111"
+$version = Read-Host "Path to an existing package directory matching the manifest"
 $manifest = "evidence/GTX_950M/runs/20261111/950m-v015-no-shader-override-srv-diagnostics-20261111/run-manifest.json"
 $runRoot = "evidence/GTX_950M/runs"
 
@@ -129,6 +161,8 @@ senza `launchProfile` mantengono il comportamento precedente.
 ### 4. Esecuzione della suite di test unitari
 ```powershell
 python -m unittest discover -s tools/LiveFrameMonitor -p "test_*.py" -v
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File tools/LiveFrameMonitor/Tests/Stage-HelaBisectPackage.Tests.ps1
 ```
 
 ### 5. Snapshot diagnostico del Proxy
@@ -141,7 +175,7 @@ Il nome della directory degli override va specificato esplicitamente; per il lay
 gestito da `ProxyManager.ps1` è `D3D12On11Patch\overrides`:
 
 ```powershell
-$gameDir = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64"
+$gameDir = "D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64"
 $runManifest = "evidence\GTX_950M\runs\<data>\<run-id>\run-manifest.json"
 powershell.exe -NoProfile -ExecutionPolicy Bypass `
   -File tools/LiveFrameMonitor/Get-HelaProxySnapshot.ps1 `
@@ -205,7 +239,7 @@ $RepoRoot = "D:\Ghidra MCP\Hela-Export"
 $Gpu = "GTX_950M" # usare GTX_1050TI sul PC con quella GPU
 $RunRoot = Join-Path $RepoRoot "Hela_AI_20261109_1045\evidence\$Gpu\runs"
 $SinceUtc = [DateTime]::UtcNow
-$GameDir = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64"
+$GameDir = "D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64"
 $ShaderLabModule = "D:\Ghidra MCP\Plugin\sm6-to-sm5-mcp\dist\hela-pipeline.js"
 if (-not (Test-Path -LiteralPath $ShaderLabModule -PathType Leaf)) {
   throw "Shader-Lab module not found: $ShaderLabModule"
@@ -286,10 +320,14 @@ Il `launchProfile` del manifest usato da ProxyManager deve includere
 per `D3D12ON11_DUMP` e `D3D12ON11_OVERRIDES`. Aggiornare e ricalcolare lo SHA-256
 del profilo dopo averne modificato l'ambiente; ProxyManager rifiuta profili con
 fingerprint non corrispondente. L'hot-reload è disattivato per default nel
-proxy. I controlli degli override sono limitati a quattro PSO per submission
-`ExecuteCommandLists`; il budget viene azzerato all'inizio di ogni submission,
-non a ogni Present. Questo percorso è sperimentale: validazione del `.cso` e
-ripresa del comando non dimostrano correttezza visiva né stabilità del gioco.
+proxy. I controlli degli override sono limitati a quattro PSO per intervallo
+globale tra chiamate `Present`; il budget viene azzerato dopo ogni `Present`,
+non a ogni submission `ExecuteCommandLists`. Le prenotazioni sono sincronizzate
+con il reset per mantenere il limite anche se submission e `Present` si
+sovrappongono. Il test CTest `d3d12on11_hot_reload_budget_smoke` verifica il
+limite concorrente e il ripristino del budget. Questo percorso è sperimentale:
+validazione del `.cso` e ripresa del comando non dimostrano correttezza visiva
+né stabilità del gioco.
 Gli override generati dopo l'avvio non vengono aggiunti al manifest pre-run;
 conservare i report in staging come evidenza e non trattare la run come pacchetto
 riproducibile.

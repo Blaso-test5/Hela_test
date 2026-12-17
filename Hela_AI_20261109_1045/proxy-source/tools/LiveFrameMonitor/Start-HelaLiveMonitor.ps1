@@ -6,15 +6,14 @@
 .DESCRIPTION
     - Manages diagnostic environment variables strictly within the current PowerShell process scope
       and restores their exact prior values in a `finally` block (even on Ctrl-C or errors).
-    - Properly quotes Win32 command-line arguments containing spaces (such as `D:\Ghidra MCP\...`
-      and `Hela Demo`) when invoking `Start-Process`.
+    - Properly quotes Win32 command-line arguments containing spaces when invoking `Start-Process`.
     - Starts `live_frame_monitor.py` before launching `Hela-Win64-Shipping.exe` directly (no Steam)
       with `-graphicsadapter=0 -windowed -ResX=1280 -ResY=720`.
     - Guarantees monitor process teardown when the game exits or when interrupted by the user.
 #>
 [CmdletBinding()]
 param(
-    [string]$GameExePath = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\Hela-Win64-Shipping.exe",
+    [string]$GameExePath = "D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64\Hela-Win64-Shipping.exe",
     [string]$LogPath = "",
     [string]$JsonOutPath = "",
     [string]$ProcessStatusPath = "",

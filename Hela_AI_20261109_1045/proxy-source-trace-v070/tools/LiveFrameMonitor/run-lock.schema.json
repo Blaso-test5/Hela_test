@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hela.local/schemas/run-lock-v1.json",
+  "title": "Hela run lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "run_id",
+    "source",
+    "build",
+    "runtime",
+    "overrides",
+    "launch_profile",
+    "install",
+    "run",
+    "denylist_ref",
+    "pre_state",
+    "ledger_path"
+  ],
+  "properties": {
+    "schema": { "const": "hela-run-lock/v1" },
+    "run_id": { "type": "string", "pattern": "^950m-v[0-9]{3}-[a-z0-9-]+$" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "files_sha256"],
+      "properties": {
+        "root": { "type": "string", "minLength": 1 },
+        "files_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cmake_home", "binary_dir", "config", "target", "output", "sha256", "build_id"],
+      "properties": {
+        "cmake_home": { "type": "string", "minLength": 1 },
+        "binary_dir": { "type": "string", "minLength": 1 },
+        "config": { "const": "Release" },
+        "target": { "const": "d3d12" },
+        "output": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "build_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["d3d12", "dxgi"],
+      "properties": {
+        "d3d12": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dxgi": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest", "manifest_sha256", "count", "set_hash", "inventory_cache"],
+      "properties": {
+        "manifest": { "type": "string", "minLength": 1 },
+        "manifest_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "count": { "type": "integer", "minimum": 1 },
+        "set_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of ordinal-sorted manifest lines name:sha256 followed by LF; computed from manifest only."
+        },
+        "inventory_cache": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sha256"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      }
+    },
+    "launch_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "require_env"],
+      "properties": {
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "require_env": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^D3D12ON11_[A-Z0-9_]+$" }
+        }
+      }
+    },
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "junction", "target"],
+      "properties": {
+        "mode": { "const": "junction" },
+        "junction": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_present",
+        "monitor_timeout_s",
+        "stall_policy",
+        "trace",
+        "evidence",
+        "game_directory",
+        "game_executable",
+        "authorized"
+      ],
+      "properties": {
+        "target_present": { "type": "integer", "minimum": 100 },
+        "monitor_timeout_s": { "type": "integer", "minimum": 420 },
+        "stall_policy": { "const": "log-only" },
+        "trace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "min", "max"],
+          "properties": {
+            "enabled": { "const": true },
+            "min": { "type": "integer", "minimum": 1 },
+            "max": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["root", "monitor_report", "process_status", "source_bmp", "backbuffer_bmp", "tcp_log", "stall_log"],
+          "properties": {
+            "root": { "type": "string", "minLength": 1 },
+            "monitor_report": { "type": "string", "minLength": 1 },
+            "process_status": { "type": "string", "minLength": 1 },
+            "source_bmp": { "type": "string", "minLength": 1 },
+            "backbuffer_bmp": { "type": "string", "minLength": 1 },
+            "tcp_log": { "type": "string", "minLength": 1 },
+            "stall_log": { "type": "string", "minLength": 1 }
+          }
+        },
+        "game_directory": { "type": "string", "minLength": 1 },
+        "game_executable": { "type": "string", "minLength": 1 },
+        "authorized": { "type": "boolean" },
+        "require_indirect_event": { "type": "boolean" }
+      }
+    },
+    "denylist_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "pre_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["d3d12", "dxgi", "overrides", "log"],
+      "properties": {
+        "d3d12": { "$ref": "#/$defs/file_state" },
+        "dxgi": { "$ref": "#/$defs/file_state" },
+        "overrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["present", "target"],
+          "properties": {
+            "present": { "type": "boolean" },
+            "target": { "type": ["string", "null"] }
+          }
+        },
+        "log": {
+          "allOf": [
+            { "$ref": "#/$defs/file_state" },
+            {
+              "type": "object",
+              "properties": {
+                "hardlinks": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ledger_path": { "type": "string", "minLength": 1 }
+  },
+  "$defs": {
+    "file_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "hardlinks": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

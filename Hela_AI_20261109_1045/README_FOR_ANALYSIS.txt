@@ -32,6 +32,10 @@ PROJECTS AND REPRODUCTION
   The local workspace itself is not a Git checkout. Use this committed
   snapshot to reproduce the proxy build on another PC; do not copy the
   machine-specific `build*` or `backups` directories.
+- `proxy-source-trace-v070` is a separate instrumented diagnostic snapshot
+  with source-derived BUILD_ID and the fail-closed G0-G9 run harness. It
+  does not replace `proxy-source`; its build outputs, runtime DLLs, packages,
+  and run evidence are not part of this source snapshot.
 - `runtime\bin` contains the exact diagnostic DLL artifacts used by the
   documented Hela test. The CMake source snapshot is the build input;
   `evidence\build-provenance.txt` records the tested build and DLL hashes.

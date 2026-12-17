@@ -43,6 +43,7 @@ MAX_RECENT_COPY_TO_BB = 16
 MAX_HEARTBEATS = 10
 MAX_DISPATCH_CLUES = 25
 MAX_LIVE_EVENTS = 100
+MAX_LIVE_POLL_BYTES = 4 * 1024 * 1024
 
 # Default number of named sample points logged by native proxy readback
 EXPECTED_POINT_SAMPLES = 5
@@ -1124,12 +1125,16 @@ class LogFileTailer:
         self.initialized: bool = False
         self.start_at_end = start_at_end
 
-    def poll(self) -> int:
+    def poll(self, max_bytes: Optional[int] = MAX_LIVE_POLL_BYTES) -> int:
         """
         Reads any newly appended complete lines from `self.log_path`.
         Detects file creation, truncation (`size < offset`), or file replacement.
-        Returns the number of complete lines fed in this poll cycle.
+        Returns the number of complete lines fed in this poll cycle. A byte budget
+        keeps live polling responsive to capture and timeout checks on large logs.
         """
+        if max_bytes is not None and max_bytes <= 0:
+            raise ValueError("max_bytes must be positive or None.")
+
         if not self.log_path.is_file():
             return 0
 
@@ -1165,12 +1170,16 @@ class LogFileTailer:
             return 0
 
         lines_fed = 0
+        read_limit = (
+            current_size
+            if max_bytes is None
+            else min(current_size, self.offset + max_bytes)
+        )
         try:
             with self.log_path.open("rb") as f:
                 f.seek(self.offset)
-                # Read in 64 KB chunks to keep memory strictly bounded even on 30+ MB files
-                while True:
-                    chunk = f.read(65536)
+                while self.offset < read_limit:
+                    chunk = f.read(min(65536, read_limit - self.offset))
                     if not chunk:
                         break
                     self.offset += len(chunk)
@@ -1415,7 +1424,7 @@ def run_monitor(
             return 2, state.build_report(str(log_path), capture_present)
 
         while not stop_requested:
-            tailer.poll()
+            tailer.poll(max_bytes=None if once else MAX_LIVE_POLL_BYTES)
 
             # Check any pending BMP files for atomic completeness
             for label, bpath in list(pending_bmps.items()):
@@ -1438,7 +1447,7 @@ def run_monitor(
                 if capture_present_seen_at is None:
                     capture_present_seen_at = now
                 if not pending_bmps or (now - capture_present_seen_at) >= bmp_wait_timeout_sec:
-                    tailer.poll()
+                    tailer.poll(max_bytes=None if once else MAX_LIVE_POLL_BYTES)
                     tailer.flush_partial()
                     break
 

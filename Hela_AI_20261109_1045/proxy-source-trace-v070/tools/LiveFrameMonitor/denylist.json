@@ -1,0 +1,13 @@
+{
+  "schema": "hela-artifact-denylist/v1",
+  "artifacts": [
+    {
+      "sha256": "fa65577f19676ef8cfb341ee5127df164632b69736e970ea6cad80298e8e1ab4",
+      "reason": "Quarantined diagnostic runtime; do not install."
+    },
+    {
+      "sha256": "627c1b78ed2248368c3a2fc2a1bfd54a3c9814c4ec67b466ce7bd4f6ab01bccf",
+      "reason": "Superseded v070 diagnostic DLL; do not install."
+    }
+  ]
+}

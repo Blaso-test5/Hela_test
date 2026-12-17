@@ -2,7 +2,7 @@
 param(
     [ValidateSet("Inventory", "Prepare", "Run", "Restore")]
     [string]$Action = "Inventory",
-    [string]$GameExePath = "D:\SteamLibrary\steamapps\common\Hela Demo\Hela\Binaries\Win64\Hela-Win64-Shipping.exe",
+    [string]$GameExePath = "D:\SteamLibrary\steamapps\common\Hela\Hela\Binaries\Win64\Hela-Win64-Shipping.exe",
     [string]$VersionPath = "",
     [string]$ManifestPath = "",
     [string]$RunRoot = "",
@@ -82,7 +82,7 @@ function Get-InstalledInventory {
     return [ordered]@{
         game_directory = $GameDir
         runtime = $runtime
-        overrides = Get-DirectoryInventory -Path $InstalledOverridesDir
+        overrides = @(Get-DirectoryInventory -Path $InstalledOverridesDir)
     }
 }
 
@@ -271,15 +271,6 @@ function Assert-PackageMatchesManifest {
         -not (Test-Path -LiteralPath $overridePath -PathType Container)) {
         throw "Package must contain runtime\ and overrides\ directories: $package"
     }
-    foreach ($role in @("d3d12", "dxgi")) {
-        $path = Join-Path $runtimePath "$role.dll"
-        $actual = Get-Sha256 -Path $path
-        $expected = ([string]$Manifest.runtime.$role).ToLowerInvariant()
-        if ($actual -ne $expected) {
-            throw "Package fingerprint mismatch for $role.dll: expected $expected, got $actual"
-        }
-    }
-
     $expectedNames = @($Manifest.overrides.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
     $actualFiles = @(Get-ChildItem -LiteralPath $overridePath -File -Recurse -Force)
     $actualNames = @($actualFiles | ForEach-Object { $_.Name } | Sort-Object)
@@ -294,12 +285,8 @@ function Assert-PackageMatchesManifest {
         if ($null -eq $property) {
             throw "Unpinned shader override in package: $($file.Name)"
         }
-        $expected = ([string]$property.Value).ToLowerInvariant()
-        $actual = Get-Sha256 -Path $file.FullName
-        if ($actual -ne $expected) {
-            throw "Package fingerprint mismatch for $($file.Name): expected $expected, got $actual"
-        }
     }
+
     $packageGate = Invoke-HelaPackageGate `
         -PackagePath $package `
         -ManifestPath $ManifestPath `
@@ -377,7 +364,7 @@ function Write-RestoreManifest {
         created_utc = [DateTime]::UtcNow.ToString("o")
         runtime = $runtime
         overrides_directory_present = Test-Path -LiteralPath $InstalledOverridesDir -PathType Container
-        overrides = Get-DirectoryInventory -Path $overridesRoot
+        overrides = @(Get-DirectoryInventory -Path $overridesRoot)
     }
     $restoreManifest | ConvertTo-Json -Depth 8 |
         Set-Content -LiteralPath (Join-Path $RestoreRoot "restore-manifest.json") -Encoding UTF8

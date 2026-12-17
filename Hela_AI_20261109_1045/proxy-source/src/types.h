@@ -191,7 +191,7 @@ struct PipelineState : Stub_ID3D12PipelineState {
     static HRESULT CreateCompute(Device* d, const D3D12_COMPUTE_PIPELINE_STATE_DESC* desc, PipelineState** out);
 };
 bool TryHotReloadPipeline(PipelineState* pipeline);
-void ResetHotReloadBudgetForSubmission();
+void ResetHotReloadBudgetForFrame();
 
 struct CommandSignature : Stub_ID3D12CommandSignature {
     D3D12_INDIRECT_ARGUMENT_TYPE argumentType;

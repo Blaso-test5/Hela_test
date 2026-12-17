@@ -1,0 +1,36 @@
+if(NOT DEFINED SRC_DIR OR NOT IS_DIRECTORY "${SRC_DIR}")
+  message(FATAL_ERROR "SRC_DIR must name the proxy source root.")
+endif()
+if(NOT DEFINED OUT OR "${OUT}" STREQUAL "")
+  message(FATAL_ERROR "OUT must name the generated build_id.h.")
+endif()
+
+file(GLOB_RECURSE _srcs LIST_DIRECTORIES false
+  "${SRC_DIR}/src/*.cpp"
+  "${SRC_DIR}/src/*.h"
+)
+list(SORT _srcs)
+if(NOT _srcs)
+  message(FATAL_ERROR "No proxy source files found for BUILD_ID.")
+endif()
+
+set(_payload "")
+foreach(_file IN LISTS _srcs)
+  file(SHA256 "${_file}" _hash)
+  file(RELATIVE_PATH _relative "${SRC_DIR}" "${_file}")
+  file(TO_CMAKE_PATH "${_relative}" _relative)
+  string(APPEND _payload "${_relative}:${_hash}\n")
+endforeach()
+string(SHA256 _build_id "${_payload}")
+
+set(_content "#pragma once\n#define HELA_BUILD_ID \"${_build_id}\"\n")
+get_filename_component(_out_dir "${OUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${_out_dir}")
+if(EXISTS "${OUT}")
+  file(READ "${OUT}" _old_content)
+else()
+  set(_old_content "")
+endif()
+if(NOT _old_content STREQUAL _content)
+  file(WRITE "${OUT}" "${_content}")
+endif()

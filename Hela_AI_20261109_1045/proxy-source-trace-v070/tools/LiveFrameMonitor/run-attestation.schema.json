@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hela.local/schemas/run-attestation-v1.json",
+  "title": "Hela run attestation",
+  "type": "object",
+  "required": [
+    "schema",
+    "run_id",
+    "gpu",
+    "runtime_test_performed",
+    "lock_sha256",
+    "lock",
+    "started_utc",
+    "gates",
+    "status",
+    "build_id_expected",
+    "verdict"
+  ],
+  "properties": {
+    "schema": { "const": "hela-run-attestation/v1" },
+    "run_id": { "type": "string" },
+    "gpu": { "const": "NVIDIA GeForce GTX 950M" },
+    "runtime_test_performed": { "type": "boolean" },
+    "lock_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "lock": { "type": "object" },
+    "started_utc": { "type": "string", "format": "date-time" },
+    "completed_utc": { "type": "string", "format": "date-time" },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["gate", "result", "detail", "observed_utc"],
+        "properties": {
+          "gate": { "type": "string", "pattern": "^G[0-9](?:-[a-z-]+)?$" },
+          "result": { "enum": ["PASS", "SKIP", "FAIL"] },
+          "detail": { "type": "string" },
+          "observed_utc": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "status": { "enum": ["incomplete", "blocked", "preflight", "running", "invalid", "captured-menu-unvalidated"] },
+    "failure": { "type": "string" },
+    "build_id_expected": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "build_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "build_id_letto_dal_log": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "fingerprint_letti_dal_log": {
+      "type": "object",
+      "properties": {
+        "d3d12": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "dxgi": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "indirect_event_evidence": {
+      "type": "object",
+      "required": ["observed", "event_ids", "count"],
+      "properties": {
+        "observed": { "type": "boolean" },
+        "event_ids": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "log": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "hardlinks": { "type": "array", "items": { "type": "string" } },
+        "archived_by_copy": { "type": "boolean" }
+      }
+    },
+    "log_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "log_hardlinks": { "type": "array", "items": { "type": "string" } },
+    "stall_guard": {
+      "type": "object",
+      "required": ["path", "sha256", "policy", "termination_enabled"],
+      "properties": {
+        "path": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "policy": { "const": "log-only" },
+        "termination_enabled": { "const": false }
+      }
+    },
+    "process_status": { "type": "object" },
+    "bmp": {
+      "type": "object",
+      "required": ["source_nonblack", "backbuffer_nonblack", "total"],
+      "properties": {
+        "source_nonblack": { "type": "integer", "minimum": 0 },
+        "backbuffer_nonblack": { "type": "integer", "minimum": 0 },
+        "total": { "const": 921600 },
+        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "backbuffer_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "required": ["files_correct", "menu_validated", "menu_pixels_nonblack", "total_pixels"],
+      "properties": {
+        "files_correct": { "type": "boolean" },
+        "capture_complete": { "type": "boolean" },
+        "test_success": { "type": "boolean" },
+        "menu_validated": { "type": "boolean" },
+        "menu_pixels_nonblack": { "type": ["integer", "null"], "minimum": 0 },
+        "total_pixels": { "const": 921600 },
+        "note": { "type": "string" }
+      }
+    },
+    "restoration": {
+      "type": "object",
+      "required": ["passed", "errors"],
+      "properties": {
+        "passed": { "type": "boolean" },
+        "errors": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ledger_result": {
+      "type": "object",
+      "required": ["record_type", "status", "runtime_test_performed"],
+      "properties": {
+        "record_type": { "const": "runtime-test-result" },
+        "status": { "type": "string" },
+        "runtime_test_performed": { "type": "boolean" }
+      }
+    }
+  }
+}

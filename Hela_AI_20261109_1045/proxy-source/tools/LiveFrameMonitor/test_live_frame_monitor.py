@@ -191,6 +191,28 @@ class LiveFrameMonitorTests(unittest.TestCase):
             self.assertEqual(len(state.shaders_placeholder), 0)
             self.assertIn("20e0826b236597a1", state.shaders_ready)
 
+    def test_tailer_limits_each_poll_and_preserves_partial_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "d3d12on11.log"
+            log_path.write_bytes(b"first\nsecond\nthird\n")
+            tailer = lfm.LogFileTailer(log_path, state=lfm.LiveMonitorState())
+
+            self.assertEqual(tailer.poll(max_bytes=5), 0)
+            self.assertEqual(tailer.offset, 5)
+            self.assertEqual(tailer.partial_buffer, "first")
+
+            self.assertEqual(tailer.poll(max_bytes=5), 1)
+            self.assertEqual(tailer.offset, 10)
+            self.assertEqual(tailer.partial_buffer, "seco")
+
+            self.assertEqual(tailer.poll(max_bytes=5), 1)
+            self.assertEqual(tailer.offset, 15)
+            self.assertEqual(tailer.partial_buffer, "th")
+
+            self.assertEqual(tailer.poll(max_bytes=5), 1)
+            self.assertEqual(tailer.offset, 19)
+            self.assertEqual(tailer.partial_buffer, "")
+
     def test_interleaved_v001_native_readback_headers_and_5point_samples(self) -> None:
         """
         Regression test for the GTX 950M v001 native log shape:

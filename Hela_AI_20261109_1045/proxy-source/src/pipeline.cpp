@@ -1,4 +1,5 @@
 #include "types.h"
+#include "hot_reload_budget.h"
 
 namespace {
 
@@ -6,8 +7,7 @@ std::mutex g_shaderCacheMutex;
 std::set<uint64_t> g_loggedShaders;
 std::atomic<uint32_t> g_graphicsPsoCount{0};
 std::atomic<uint32_t> g_computePsoCount{0};
-std::atomic<uint32_t> g_hotReloadChecksThisSubmission{0};
-constexpr uint32_t kMaxHotReloadChecksPerSubmission = 4;
+HotReloadFrameBudget g_hotReloadBudgetThisFrame{4};
 
 bool HasBytecode(const D3D12_SHADER_BYTECODE& bytecode) {
     return bytecode.pShaderBytecode && bytecode.BytecodeLength;
@@ -26,17 +26,6 @@ bool ShouldLogShaderHash(uint64_t hash) {
 
 bool ShouldLogPsoMilestone(uint32_t index) {
     return index <= 64 || (index % 100 == 0);
-}
-
-bool ReserveHotReloadCheck() {
-    uint32_t checks = g_hotReloadChecksThisSubmission.load(std::memory_order_relaxed);
-    while (checks < kMaxHotReloadChecksPerSubmission) {
-        if (g_hotReloadChecksThisSubmission.compare_exchange_weak(
-                checks, checks + 1, std::memory_order_relaxed)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool FailMissingShaderExperiment(const char* pipelineType, const char* stage, uint64_t hash) {
@@ -350,15 +339,15 @@ struct CompatDepthStencilDesc2 {
 
 } // namespace
 
-void ResetHotReloadBudgetForSubmission() {
-    g_hotReloadChecksThisSubmission.store(0, std::memory_order_relaxed);
+void ResetHotReloadBudgetForFrame() {
+    g_hotReloadBudgetThisFrame.Reset();
 }
 
 bool TryHotReloadPipeline(PipelineState* pipeline) {
     if (!Cfg().hotReloadEnabled || !pipeline || !pipeline->missingShader) return false;
     const ULONGLONG now = GetTickCount64();
     if (now < pipeline->nextReloadCheckTick) return false;
-    if (!ReserveHotReloadCheck()) return false;
+    if (!g_hotReloadBudgetThisFrame.TryReserve()) return false;
     pipeline->nextReloadCheckTick = now + Cfg().hotReloadIntervalMs;
 
     Device* device = pipeline->dev;
@@ -599,8 +588,10 @@ HRESULT PipelineState::CreateGraphics(Device* device, const D3D12_GRAPHICS_PIPEL
     const uint64_t gsHash = ShaderHash(desc->GS);
     const uint64_t hsHash = ShaderHash(desc->HS);
     const uint64_t dsHash = ShaderHash(desc->DS);
-    const bool targetPso = vsHash == 0x20e0826b236597a1ULL &&
-        (psHash == 0x44b0a992c2304254ULL || psHash == 0xd77600bde0076c33ULL);
+    // Trio condiviso (core.h): stessa fonte di verità di BindRootSnapshot
+    // (commands.cpp) e dell'audit opt-in sui draw saltati.
+    const bool targetPso = vsHash == Cfg().diagTargetVs &&
+        (psHash == Cfg().diagTargetPs0 || psHash == Cfg().diagTargetPs1);
     const bool logMissingPso = (*out)->missingShader &&
         (missingGraphicsPsoLogCount.fetch_add(1, std::memory_order_relaxed) < 128 || targetPso);
     if (logMilestone || logMissingPso) {

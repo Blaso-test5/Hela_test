@@ -9,10 +9,19 @@ stored in the same local workspace.
 - Hela_test checkout: this repository
 - Hela shader export and active proxy working copy: separate local workspaces
 - Versioned, portable proxy source: `Hela_AI_20261109_1045\proxy-source`
+- Instrumented v070 diagnostic snapshot: `Hela_AI_20261109_1045\proxy-source-trace-v070`
 
 The versioned proxy source can refresh an existing `d3d12on11` working copy.
 Refreshing it adds or replaces maintained project files but does not delete
 local build outputs, backups, or other extra files.
+
+The v070 diagnostic snapshot is deliberately separate from the portable
+`proxy-source`: it contains the bounded dataflow instrumentation and the
+G0-G9 run-attestation harness. It does not replace the portable source or
+include build outputs, installed DLLs, packages, or run evidence. Its only
+supported build directory is `build-v070`; use
+`tools\LiveFrameMonitor\Invoke-HelaRun.ps1` for an authorized diagnostic run.
+The runner's self-test does not launch Hela.
 
 ## Get the latest files on another Windows PC
 

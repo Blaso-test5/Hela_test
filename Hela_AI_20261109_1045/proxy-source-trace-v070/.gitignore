@@ -1,0 +1,13 @@
+/build-*/
+/tools/LiveFrameMonitor/out/
+/tools/LiveFrameMonitor/quarantine/*
+!/tools/LiveFrameMonitor/quarantine/.gitkeep
+*.dll
+*.exe
+*.pdb
+*.dmp
+*.cso
+*.dxil
+*.bmp
+*.log
+!/tools/LiveFrameMonitor/fixtures/sample_live_stream.log
